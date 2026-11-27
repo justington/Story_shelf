@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Story Shelf</title>
+<meta name="theme-color" content="#1f3a5f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Story Shelf">
+<style>
+  :root{
+    --ink:#1d2433; --muted:#6b7385; --bg:#f6f1e7; --card:#fffdf8; --line:#e6dccb;
+    --navy:#1f3a5f; --coral:#e8664a; --coral-d:#c9503a; --ok:#2f8a5b;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--ink);
+    font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  header{position:sticky;top:0;z-index:5;background:var(--navy);color:#fff;
+    padding:calc(env(safe-area-inset-top) + 12px) 16px 10px}
+  .top{display:flex;align-items:center;justify-content:space-between}
+  h1{font-size:20px;margin:0;letter-spacing:.2px}
+  .gear{background:none;border:0;color:#fff;font-size:22px;padding:4px 8px}
+  .status{font-size:13px;opacity:.85;margin-top:2px}
+  .tabs{display:flex;gap:6px;margin-top:10px;overflow-x:auto}
+  .tab{flex:0 0 auto;border:0;border-radius:999px;padding:7px 14px;font-size:14px;
+    background:rgba(255,255,255,.14);color:#fff}
+  .tab.on{background:#fff;color:var(--navy);font-weight:600}
+  form.search{display:flex;gap:8px;margin-top:10px}
+  form.search input{flex:1;border:0;border-radius:10px;padding:10px 12px;font-size:16px}
+  form.search button{border:0;border-radius:10px;background:var(--coral);color:#fff;padding:0 14px;font-weight:600}
+  main{padding:12px 12px calc(env(safe-area-inset-bottom) + 90px)}
+  .item{display:flex;gap:12px;align-items:center;background:var(--card);border:1px solid var(--line);
+    border-radius:14px;padding:10px;margin-bottom:10px;width:100%;text-align:left;color:inherit;font:inherit}
+  .item img{width:60px;height:60px;border-radius:10px;object-fit:cover;background:#ddd;flex:0 0 auto}
+  .item .t{font-weight:600;line-height:1.25}
+  .item .s{color:var(--muted);font-size:13px;margin-top:2px}
+  .note{color:var(--muted);text-align:center;padding:30px 16px}
+  .more{display:block;margin:6px auto 0;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:10px 18px;font:inherit}
+  .sheet-bg{position:fixed;inset:0;background:rgba(10,15,25,.45);z-index:20;display:none}
+  .sheet{position:fixed;left:0;right:0;bottom:0;max-height:88vh;overflow:auto;z-index:21;background:var(--card);
+    border-radius:18px 18px 0 0;padding:16px 16px calc(env(safe-area-inset-bottom) + 16px);display:none}
+  .open{display:block}
+  .sheet h2{margin:0 0 4px;font-size:19px}
+  .sheet .sub{color:var(--muted);font-size:14px;margin-bottom:12px}
+  .hero{display:flex;gap:12px;align-items:flex-start}
+  .hero img{width:96px;height:96px;border-radius:12px;object-fit:cover;background:#ddd}
+  .big{display:block;width:100%;border:0;border-radius:14px;background:var(--coral);color:#fff;
+    font-size:17px;font-weight:700;padding:14px;margin:14px 0 8px}
+  .big:active{background:var(--coral-d)} .big[disabled]{opacity:.5}
+  .ghost{display:block;width:100%;border:1px solid var(--line);background:none;border-radius:12px;padding:11px;font:inherit;margin-top:8px}
+  ol.tracks{list-style:none;padding:0;margin:8px 0 0}
+  ol.tracks li{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+  ol.tracks li span{flex:1}
+  .play{border:0;background:var(--navy);color:#fff;border-radius:999px;width:34px;height:34px;flex:0 0 auto}
+  label{display:block;font-size:14px;font-weight:600;margin:14px 0 6px}
+  input[type=text],select{width:100%;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:16px;background:#fff}
+  .help{font-size:13px;color:var(--muted);margin-top:6px}
+  code{background:#efe7d8;padding:1px 5px;border-radius:5px;font-size:13px;word-break:break-all}
+  .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 20px);
+    background:var(--ink);color:#fff;padding:12px 16px;border-radius:12px;z-index:30;max-width:92vw;
+    font-size:15px;display:none}
+  .nowbar{position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 12px);z-index:4;
+    background:var(--navy);color:#fff;border-radius:14px;padding:10px 14px;font-size:14px;display:none}
+  .nowbar b{display:block;font-size:15px}
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <div><h1>Story Shelf</h1><div class="status" id="status">Not connected to Yoto</div></div>
+    <button class="gear" id="gear" aria-label="Settings">⚙︎</button>
+  </div>
+  <div class="tabs" id="tabs"></div>
+  <form class="search" id="searchForm"><input id="q" type="search" placeholder="Search free stories & music" autocomplete="off"><button>Go</button></form>
+</header>
+
+<main id="list"><div class="note">Loading…</div></main>
+
+<div class="nowbar" id="nowbar"><span style="opacity:.8">On the magic card now</span><b id="nowTitle"></b></div>
+
+<div class="sheet-bg" id="bg"></div>
+<section class="sheet" id="detail"></section>
+<section class="sheet" id="settings"></section>
+<div class="toast" id="toast"></div>
+<audio id="player" preload="none"></audio>
+
+<script>
+"use strict";
+/* ---------- config ---------- */
+const IA = "https://archive.org";
+const YOTO_API = "https://api.yotoplay.com";
+const YOTO_AUTH = "https://login.yotoplay.com";
+const SCOPES = "user:content:manage offline_access";
+const REDIRECT = location.origin + location.pathname;
+const OPEN_LICENSE = '(licenseurl:*creativecommons* OR licenseurl:*publicdomain*)';
+
+// Browse shelves. Each is an Internet Archive search query.
+const SHELVES = [
+  {id:"stories", name:"Kids stories", q:'collection:librivoxaudio AND (subject:"children" OR subject:"children\'s" OR subject:"juvenile" OR subject:"fairy tales")'},
+  {id:"classics", name:"Classics", q:'collection:librivoxaudio'},
+  {id:"songs", name:"Kids songs", q:'mediatype:audio AND (subject:"nursery rhymes" OR subject:"children\'s music" OR subject:"children\'s songs" OR subject:"lullabies" OR subject:"lullaby") AND ' + OPEN_LICENSE},
+  {id:"classical", name:"Classical", q:'mediatype:audio AND (collection:musopen OR subject:"musopen" OR (subject:"classical" AND ' + OPEN_LICENSE + '))'},
+  {id:"radio", name:"Old radio", q:'collection:oldtimeradio AND (subject:"children" OR subject:"kids" OR subject:"juvenile")'},
+];
+// Free-text search is limited to these sources so results stay family-friendly and openly licensed.
+const SEARCH_SCOPE = '(collection:librivoxaudio OR (mediatype:audio AND ' + OPEN_LICENSE + ' AND (subject:"children" OR subject:"kids" OR subject:"lullaby" OR subject:"nursery rhymes" OR collection:musopen)))';
+
+/* ---------- tiny helpers ---------- */
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const first = v => Array.isArray(v) ? v[0] : v;
+const store = {
+  get(k){ try { return JSON.parse(localStorage.getItem("ss_"+k)); } catch { return null; } },
+  set(k,v){ try { v==null ? localStorage.removeItem("ss_"+k) : localStorage.setItem("ss_"+k, JSON.stringify(v)); } catch {} }
+};
+function toast(msg, ms=3200){ const t=$("toast"); t.textContent=msg; t.style.display="block"; clearTimeout(toast._t); toast._t=setTimeout(()=>t.style.display="none", ms); }
+function openSheet(id){ $("bg").classList.add("open"); $(id).classList.add("open"); }
+function closeSheets(){ $("bg").classList.remove("open"); document.querySelectorAll(".sheet").forEach(s=>s.classList.remove("open")); $("player").pause(); }
+$("bg").onclick = closeSheets;
+
+/* ---------- Internet Archive ---------- */
+async function iaSearch(q, page=1){
+  const p = new URLSearchParams({q: q + ' AND mediatype:audio', rows:"30", page:String(page), output:"json"});
+  ["identifier","title","creator","downloads"].forEach(f=>p.append("fl[]", f));
+  p.append("sort[]","downloads desc");
+  const r = await fetch(IA + "/advancedsearch.php?" + p);
+  if(!r.ok) throw new Error("Archive search failed");
+  const j = await r.json();
+  return {docs: j.response.docs, total: j.response.numFound};
+}
+
+// Pick the best set of MP3s for an item, in a natural track order.
+function pickTracks(files){
+  const mp3 = files.filter(f => /mp3$/i.test(f.name) && /mp3/i.test(f.format||"mp3"));
+  if(!mp3.length) return [];
+  const pref = ["VBR MP3","128Kbps MP3","64Kbps MP3"];
+  let group = null;
+  for(const p of pref){ const g = mp3.filter(f=>f.format===p); if(g.length){ group=g; break; } }
+  group = group || mp3;
+  const coll = new Intl.Collator(undefined,{numeric:true,sensitivity:"base"});
+  return group.slice().sort((a,b)=>coll.compare(a.name,b.name)).slice(0,100);
+}
+function trackTitle(f, i){
+  const t = first(f.title);
+  if(t) return t;
+  return f.name.replace(/\.mp3$/i,"").replace(/_(64|128)kb$/i,"").replace(/[_-]+/g," ").trim() || ("Track "+(i+1));
+}
+async function iaItem(id){
+  const r = await fetch(IA + "/metadata/" + encodeURIComponent(id));
+  if(!r.ok) throw new Error("Couldn't load that item");
+  const j = await r.json();
+  const files = pickTracks(j.files || []);
+  return {
+    id, title: first(j.metadata?.title) || id, creator: first(j.metadata?.creator) || "",
+    license: first(j.metadata?.licenseurl) || "",
+    tracks: files.map((f,i)=>({ title: trackTitle(f,i),
+      url: IA + "/download/" + encodeURIComponent(id) + "/" + f.name.split("/").map(encodeURIComponent).join("/") }))
+  };
+}
+const cover = id => IA + "/services/img/" + encodeURIComponent(id);
+
+/* ---------- Yoto auth (OAuth PKCE, no secret) ---------- */
+const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+async function pkce(){
+  const v = b64url(crypto.getRandomValues(new Uint8Array(32)));
+  const c = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(v)));
+  return {verifier:v, challenge:c};
+}
+function jwtExp(tok){ try { return JSON.parse(atob(tok.split(".")[1].replace(/-/g,"+").replace(/_/g,"/"))).exp*1000; } catch { return 0; } }
+
+async function connectYoto(){
+  const clientId = store.get("clientId");
+  if(!clientId){ toast("Add your Yoto client ID first"); return; }
+  const {verifier, challenge} = await pkce();
+  sessionStorage.setItem("ss_pkce", verifier);
+  const p = new URLSearchParams({audience:YOTO_API, scope:SCOPES, response_type:"code", client_id:clientId,
+    code_challenge:challenge, code_challenge_method:"S256", redirect_uri:REDIRECT});
+  location.href = YOTO_AUTH + "/authorize?" + p;
+}
+async function tokenRequest(body){
+  const r = await fetch(YOTO_AUTH + "/oauth/token", {method:"POST",
+    headers:{"Content-Type":"application/x-www-form-urlencoded"}, body:new URLSearchParams(body)});
+  const j = await r.json().catch(()=>({}));
+  if(!r.ok || !j.access_token) throw new Error(j.error_description || j.error || "Yoto sign-in failed");
+  store.set("tokens", {access:j.access_token, refresh:j.refresh_token || store.get("tokens")?.refresh});
+}
+async function handleRedirect(){
+  const u = new URL(location.href);
+  const code = u.searchParams.get("code"), err = u.searchParams.get("error");
+  if(!code && !err) return;
+  history.replaceState(null, "", REDIRECT);
+  if(err){ toast("Yoto sign-in cancelled"); return; }
+  try{
+    await tokenRequest({grant_type:"authorization_code", client_id:store.get("clientId"),
+      code_verifier:sessionStorage.getItem("ss_pkce"), code, redirect_uri:REDIRECT});
+    toast("Connected to Yoto 🎉");
+  }catch(e){ toast(e.message, 5000); }
+}
+async function accessToken(){
+  const t = store.get("tokens"); if(!t) return null;
+  if(Date.now() < jwtExp(t.access) - 60000) return t.access;
+  if(!t.refresh){ store.set("tokens", null); return null; }
+  try{ await tokenRequest({grant_type:"refresh_token", client_id:store.get("clientId"), refresh_token:t.refresh}); }
+  catch{ store.set("tokens", null); return null; }
+  return store.get("tokens").access;
+}
+async function yoto(path, opts={}){
+  const tok = await accessToken();
+  if(!tok) throw new Error("Connect to Yoto in settings first");
+  const r = await fetch(YOTO_API + path, {...opts, headers:{Authorization:"Bearer "+tok, Accept:"application/json",
+    ...(opts.body ? {"Content-Type":"application/json"} : {}), ...(opts.headers||{})}});
+  const j = await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(j.message || j.error || ("Yoto error " + r.status));
+  return j;
+}
+
+/* ---------- the magic card ---------- */
+// Builds Yoto playlist content: one chapter per file, which is how Yoto players step through audiobooks.
+function buildContent(item){
+  return {
+    title: "Magic card: " + item.title,
+    content: { chapters: item.tracks.map((t,i)=>{
+      const key = String(i+1).padStart(2,"0");
+      return { key, title:t.title, overlayLabel:String(i+1),
+        tracks:[{ key:"01", title:t.title, type:"stream", format:"mp3", trackUrl:t.url }] };
+    })},
+    metadata: { description: (item.creator ? item.creator + " — " : "") + "from the Internet Archive (" + item.id + ")" }
+  };
+}
+async function putOnCard(item){
+  const cardId = store.get("cardId");
+  const body = buildContent(item);
+  if(cardId) body.cardId = cardId;
+  const res = await yoto("/content", {method:"POST", body:JSON.stringify(body)});
+  const newId = res?.card?.cardId || res?.cardId;
+  if(!cardId && newId) store.set("cardId", newId);
+  store.set("now", {title:item.title, id:item.id});
+  return !cardId;
+}
+
+/* ---------- UI: lists ---------- */
+let current = {q:SHELVES[0].q, page:1, shelf:SHELVES[0].id};
+function renderTabs(){
+  $("tabs").innerHTML = SHELVES.map(s=>`<button class="tab ${s.id===current.shelf?"on":""}" data-s="${s.id}">${esc(s.name)}</button>`).join("");
+  $("tabs").querySelectorAll(".tab").forEach(b=>b.onclick=()=>{ const s=SHELVES.find(x=>x.id===b.dataset.s);
+    current={q:s.q,page:1,shelf:s.id}; $("q").value=""; renderTabs(); load(); });
+}
+async function load(append=false){
+  const list=$("list");
+  if(!append) list.innerHTML='<div class="note">Loading…</div>';
+  try{
+    const {docs,total}=await iaSearch(current.q,current.page);
+    const html = docs.map(d=>`<button class="item" data-id="${esc(d.identifier)}">
+      <img loading="lazy" src="${cover(d.identifier)}" alt="">
+      <div><div class="t">${esc(first(d.title)||d.identifier)}</div><div class="s">${esc(first(d.creator)||"")}</div></div></button>`).join("");
+    if(!append) list.innerHTML="";
+    list.querySelector(".more")?.remove();
+    list.insertAdjacentHTML("beforeend", html || (append?"":'<div class="note">Nothing found here. Try a search.</div>'));
+    if(current.page*30 < total) list.insertAdjacentHTML("beforeend",'<button class="more">Show more</button>');
+    list.querySelectorAll(".item:not([data-b])").forEach(b=>{ b.dataset.b=1; b.onclick=()=>showItem(b.dataset.id); });
+    const more=list.querySelector(".more"); if(more) more.onclick=()=>{ current.page++; load(true); };
+  }catch(e){ list.innerHTML=`<div class="note">${esc(e.message)}. Check your connection and try again.</div>`; }
+}
+$("searchForm").onsubmit = e => { e.preventDefault(); const q=$("q").value.trim(); if(!q) return;
+  const words = q.replace(/["()]/g," ").trim();
+  current={q:`(${words}) AND ${SEARCH_SCOPE}`, page:1, shelf:null}; renderTabs(); $("q").blur(); load(); };
+
+/* ---------- UI: item detail ---------- */
+async function showItem(id){
+  const d=$("detail"); d.innerHTML='<div class="note">Loading…</div>'; openSheet("detail");
+  let item;
+  try{ item = await iaItem(id); }catch(e){ d.innerHTML=`<div class="note">${esc(e.message)}</div>`; return; }
+  if(!item.tracks.length){ d.innerHTML='<div class="note">This one has no MP3 audio we can use.</div><button class="ghost" id="cl">Close</button>'; $("cl").onclick=closeSheets; return; }
+  const connected = !!store.get("tokens");
+  d.innerHTML = `<div class="hero"><img src="${cover(id)}" alt=""><div><h2>${esc(item.title)}</h2>
+    <div class="sub">${esc(item.creator)}${item.creator?" · ":""}${item.tracks.length} track${item.tracks.length>1?"s":""}</div></div></div>
+    <button class="big" id="go">${connected ? "Put on the magic card" : "Connect Yoto to add this"}</button>
+    <ol class="tracks">${item.tracks.map((t,i)=>`<li><button class="play" data-i="${i}" aria-label="Preview">▶</button><span>${esc(t.title)}</span></li>`).join("")}</ol>
+    <div class="help" style="margin-top:12px">Source: <a href="${IA}/details/${encodeURIComponent(id)}" target="_blank" rel="noopener">archive.org/details/${esc(id)}</a>${item.license?` · <a href="${esc(item.license)}" target="_blank" rel="noopener">license</a>`:" · public domain (LibriVox)"}</div>`;
+  const pl=$("player");
+  d.querySelectorAll(".play").forEach(b=>b.onclick=()=>{
+    const t=item.tracks[+b.dataset.i];
+    if(pl.src===t.url && !pl.paused){ pl.pause(); b.textContent="▶"; return; }
+    d.querySelectorAll(".play").forEach(x=>x.textContent="▶");
+    pl.src=t.url; pl.play().catch(()=>toast("Couldn't play preview")); b.textContent="❚❚";
+    pl.onended=()=>b.textContent="▶";
+  });
+  $("go").onclick = async () => {
+    if(!store.get("tokens")){ showSettings(); return; }
+    const btn=$("go"); btn.disabled=true; btn.textContent="Sending to Yoto…";
+    try{
+      const created = await putOnCard(item);
+      refreshStatus();
+      btn.textContent="✓ On the magic card";
+      toast(created ? "Made your magic card playlist! Link it to a blank card once in the Yoto app (see Settings)."
+                    : "Done! Pop the magic card in the player.", created?7000:3500);
+    }catch(e){ btn.disabled=false; btn.textContent="Try again"; toast(e.message, 5000); }
+  };
+}
+
+/* ---------- UI: settings ---------- */
+async function showSettings(){
+  const s=$("settings"); const connected=!!store.get("tokens"); const cardId=store.get("cardId");
+  s.innerHTML = `<h2>Settings</h2>
+    <label for="cid">Yoto client ID</label>
+    <input id="cid" type="text" autocomplete="off" spellcheck="false" value="${esc(store.get("clientId")||"")}" placeholder="From dashboard.yoto.dev">
+    <div class="help">Register an app at <b>dashboard.yoto.dev</b> and add this exact callback URL:<br><code>${esc(REDIRECT)}</code></div>
+    <button class="big" id="conn">${connected ? "Reconnect Yoto" : "Connect Yoto"}</button>
+    ${connected ? `<button class="ghost" id="disc">Disconnect</button>` : ""}
+    <label for="cardSel">Magic card playlist</label>
+    <select id="cardSel" ${connected?"":"disabled"}><option value="">${connected?"Loading your playlists…":"Connect first"}</option></select>
+    <div class="help">Leave it on “Create a new one” and the first thing you pick makes the playlist. Then, once only: in the Yoto app open <b>Library → Make Your Own</b>, find the “Magic card” playlist, choose <b>Link to a card</b> and pop a blank card in. After that, every pick here replaces what that card plays.</div>
+    <button class="ghost" id="done">Done</button>`;
+  openSheet("settings");
+  $("cid").onchange = e => store.set("clientId", e.target.value.trim() || null);
+  $("conn").onclick = () => { store.set("clientId", $("cid").value.trim() || null); connectYoto(); };
+  if($("disc")) $("disc").onclick = () => { store.set("tokens",null); refreshStatus(); showSettings(); };
+  $("done").onclick = closeSheets;
+  if(!connected) return;
+  const sel=$("cardSel");
+  try{
+    const mine = await yoto("/content/mine");
+    const cards = (mine.cards || mine || []).filter(c=>c && c.cardId);
+    sel.innerHTML = `<option value="">Create a new one</option>` +
+      cards.map(c=>`<option value="${esc(c.cardId)}" ${c.cardId===cardId?"selected":""}>${esc(c.title||c.cardId)}</option>`).join("");
+    if(cardId && !cards.some(c=>c.cardId===cardId)) sel.insertAdjacentHTML("beforeend", `<option value="${esc(cardId)}" selected>Current magic card</option>`);
+  }catch(e){ sel.innerHTML=`<option value="${esc(cardId||"")}">${cardId?"Current magic card":"Create a new one"}</option>`; toast(e.message,5000); }
+  sel.onchange = () => store.set("cardId", sel.value || null);
+}
+$("gear").onclick = showSettings;
+
+function refreshStatus(){
+  const c=!!store.get("tokens"), n=store.get("now");
+  $("status").textContent = c ? (store.get("cardId") ? "Connected · magic card ready" : "Connected · pick something to make the magic card") : "Not connected to Yoto";
+  $("nowbar").style.display = n ? "block" : "none"; if(n) $("nowTitle").textContent = n.title;
+}
+
+/* ---------- start ---------- */
+(async()=>{ await handleRedirect(); refreshStatus(); renderTabs(); load(); if(!store.get("clientId")) setTimeout(showSettings, 400); })();
+</script>
+</body>
+</html>

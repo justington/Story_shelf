@@ -1,2 +1,31 @@
-# Story_shelf
-Yoto custom app
+# Story Shelf
+
+Browse free, openly licensed audio on the Internet Archive (LibriVox audiobooks, kids' songs, classical, old radio), preview it, and put it on one reusable "magic" Yoto Make Your Own card. Tracks stream from archive.org, so nothing is uploaded and there's no 500 MB limit.
+
+## One-time setup (about 10 minutes)
+
+1. **Host it on GitHub Pages**
+   - Create a new repo, for example `story_shelf`, and add these files: `index.html`, `manifest.webmanifest`, `icon-192.png`, `icon-512.png`.
+   - In the repo, go to Settings → Pages → Deploy from branch → `main` / root.
+   - Your app URL will be `https://<your-github-name>.github.io/story_shelf/`.
+
+2. **Register a free Yoto developer app**
+   - Go to https://dashboard.yoto.dev and sign in with your Yoto account.
+   - Create an app (a browser/public app) and add your exact app URL from step 1, including the trailing `/`, as an allowed callback/redirect URL.
+   - Copy the **Client ID**. You don't need the secret.
+
+3. **Open the app on your phone**
+   - Open your app URL. Settings opens automatically. Paste the Client ID and tap **Connect Yoto**.
+   - Add it to your home screen: Share → Add to Home Screen on iPhone, or ⋮ → Add to Home screen on Android.
+
+4. **Make the magic card**
+   - Pick anything and tap **Put on the magic card**. That creates a "Magic card: …" playlist.
+   - Once only: in the Yoto app, go to Library → Make Your Own, open that playlist, choose **Link to a card**, and insert a blank MYO card.
+
+After that, every pick replaces what the magic card plays. Just pop it in the player.
+
+## Notes
+- The player needs Wi-Fi to play streamed tracks.
+- Free-text search is limited to LibriVox plus Creative Commons or public-domain audio tagged for kids, lullabies or classical.
+- To add or change shelves, edit the `SHELVES` list near the top of the script in `index.html`. Each shelf is an Internet Archive search query.
+- Planned: a queue mode (picks add up instead of replacing) and several themed magic cards.
