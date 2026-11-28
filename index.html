@@ -26,6 +26,9 @@
   .tabs{display:flex;gap:6px;margin-top:10px;overflow-x:auto}
   .tab{flex:0 0 auto;border:0;border-radius:999px;padding:7px 14px;font-size:14px;
     background:rgba(255,255,255,.14);color:#fff}
+  .ages .tab{font-size:13px;padding:5px 11px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.25)}
+  .ages .tab.on{background:#dcf1e5;color:#1d5e3c;border-color:#dcf1e5}
+  .item.hide{display:none}
   .tab.on{background:#fff;color:var(--navy);font-weight:600}
   form.search{display:flex;gap:8px;margin-top:10px}
   form.search input{flex:1;border:0;border-radius:10px;padding:10px 12px;font-size:16px}
@@ -78,6 +81,7 @@
     <button class="gear" id="gear" aria-label="Settings">⚙︎</button>
   </div>
   <div class="tabs" id="tabs"></div>
+  <div class="tabs ages" id="ages"></div>
   <form class="search" id="searchForm"><input id="q" type="search" placeholder="Search free stories & music" autocomplete="off"><button>Go</button></form>
 </header>
 
@@ -202,13 +206,14 @@ function ageBand(m){
   if(m.src==="ov") return null;
   return null;
 }
+const AGE_FILTERS = [{id:"all",name:"All ages"},{id:"0-3",name:"0–3",lo:0,hi:3},{id:"3-5",name:"3–5",lo:3,hi:5},
+  {id:"6-8",name:"6–8",lo:6,hi:8},{id:"9-12",name:"9–12",lo:9,hi:12},{id:"12+",name:"12+",lo:12,hi:17}];
+const ageFilter = () => AGE_FILTERS.find(f=>f.id===store.get("ageFilter")) || AGE_FILTERS[0];
+function passes(m){ const f=ageFilter(); if(f.id==="all") return true; const b=ageBand(m); return !!b && b.lo<=f.hi && b.hi>=f.lo; }
 function fitInfo(m){
-  const band = ageBand(m), age = +store.get("age") || 0;
+  const band = ageBand(m);
   if(!band) return {label:"Not tagged for kids", cls:"older"};
-  const label = `Ages ${band.lo}–${band.hi}`;
-  if(!age) return {label, cls:""};
-  if(age >= band.lo && age <= band.hi) return {label, cls:"fit", note:"Good fit"};
-  return age < band.lo ? {label, cls:"older", note:"A bit old"} : {label, cls:"", note:"Maybe young"};
+  return {label:`Ages ${band.lo}–${band.hi}`, cls: ageFilter().id!=="all" && passes(m) ? "fit" : ""};
 }
 function badges(m){
   const f = fitInfo(m), k = kidScore(m);
@@ -347,6 +352,21 @@ async function putOnCard(item){
 
 /* ---------- UI: lists ---------- */
 let current = {q:SHELVES[0].q, page:1, shelf:SHELVES[0].id, src:"ia"};
+function renderAges(){
+  const cur=ageFilter().id;
+  $("ages").innerHTML = AGE_FILTERS.map(f=>`<button class="tab ${f.id===cur?"on":""}" data-a="${f.id}">${esc(f.name)}</button>`).join("");
+  $("ages").querySelectorAll(".tab").forEach(b=>b.onclick=()=>{ store.set("ageFilter", b.dataset.a==="all"?null:b.dataset.a); renderAges(); applyFilter(); });
+}
+// Show/hide rows for the chosen age range; badges refresh as Open Library data arrives.
+function applyFilter(){
+  const list=$("list"); let shown=0;
+  list.querySelectorAll(".item").forEach(el=>{ const m=META.get(el.dataset.id); const ok=passes(m);
+    el.classList.toggle("hide", !ok); if(ok) shown++; const b=el.querySelector(".b"); if(b) b.innerHTML=badges(m); });
+  list.querySelector(".nofit")?.remove();
+  if(!shown && list.querySelector(".item"))
+    list.querySelector(".more") ? list.querySelector(".more").insertAdjacentHTML("beforebegin",'<div class="note nofit">Nothing in this age range yet. Tap Show more, or try another shelf.</div>')
+                                : list.insertAdjacentHTML("beforeend",'<div class="note nofit">Nothing in this age range here. Try another shelf or search.</div>');
+}
 function renderTabs(){
   $("tabs").innerHTML = SHELVES.map(s=>`<button class="tab ${s.id===current.shelf?"on":""}" data-s="${s.id}">${esc(s.name)}</button>`).join("");
   $("tabs").querySelectorAll(".tab").forEach(b=>b.onclick=()=>{ const s=SHELVES.find(x=>x.id===b.dataset.s);
@@ -362,8 +382,10 @@ function row(m){
 async function enrich(ids){
   const queue = ids.filter(id=>!id.startsWith("ov:"));
   const work = async () => { while(queue.length){ const id=queue.shift(); const m=await olLookup(META.get(id));
-    const el=document.querySelector(`.item[data-id="${CSS.escape(id)}"] .b`); if(el) el.innerHTML=badges(m); } };
+    const el=document.querySelector(`.item[data-id="${CSS.escape(id)}"]`);
+    if(el){ el.querySelector(".b").innerHTML=badges(m); el.classList.toggle("hide", !passes(m)); } } };
   await Promise.all([work(),work(),work()]);
+  applyFilter();
 }
 async function load(append=false){
   const list=$("list");
@@ -380,6 +402,7 @@ async function load(append=false){
     list.querySelector(".more")?.remove();
     list.insertAdjacentHTML("beforeend", html || (append?"":'<div class="note">Nothing found here. Try a search.</div>'));
     if(current.page*30 < total) list.insertAdjacentHTML("beforeend",'<button class="more">Show more</button>');
+    applyFilter();
     enrich(docs.map(d=>d.id));
     list.querySelectorAll(".item:not([data-b])").forEach(b=>{ b.dataset.b=1; b.onclick=()=>showItem(b.dataset.id); });
     const more=list.querySelector(".more"); if(more) more.onclick=()=>{ current.page++; load(true); };
@@ -442,9 +465,6 @@ async function showSettings(){
     <div class="help">Register an app at <b>dashboard.yoto.dev</b> and add this exact callback URL:<br><code>${esc(REDIRECT)}</code></div>
     <button class="big" id="conn">${connected ? "Reconnect Yoto" : "Connect Yoto"}</button>
     ${connected ? `<button class="ghost" id="disc">Disconnect</button>` : ""}
-    <label for="age">Your child's age</label>
-    <input id="age" type="text" inputmode="numeric" value="${esc(store.get("age")||"")}" placeholder="e.g. 6">
-    <div class="help">Used to mark picks as “Good fit”. Age ranges are estimates from subject tags and length.</div>
     <label for="cardSel">Magic card playlist</label>
     <select id="cardSel" ${connected?"":"disabled"}><option value="">${connected?"Loading your playlists…":"Connect first"}</option></select>
     <div class="help">Leave it on “Create a new one” and the first thing you pick makes the playlist. Then, once only: in the Yoto app open <b>Library → Make Your Own</b>, find the “Magic card” playlist, choose <b>Link to a card</b> and pop a blank card in. After that, every pick here replaces what that card plays.</div>
@@ -453,7 +473,6 @@ async function showSettings(){
   $("cid").onchange = e => store.set("clientId", e.target.value.trim() || null);
   $("conn").onclick = () => { store.set("clientId", $("cid").value.trim() || null); connectYoto(); };
   if($("disc")) $("disc").onclick = () => { store.set("tokens",null); refreshStatus(); showSettings(); };
-  $("age").onchange = e => { const a=parseInt(e.target.value,10); store.set("age", a>0&&a<19?a:null); load(); };
   $("done").onclick = closeSheets;
   if(!connected) return;
   const sel=$("cardSel");
@@ -475,7 +494,7 @@ function refreshStatus(){
 }
 
 /* ---------- start ---------- */
-(async()=>{ const back = await handleRedirect(); refreshStatus(); renderTabs(); load();
+(async()=>{ const back = await handleRedirect(); refreshStatus(); renderAges(); renderTabs(); load();
   const pending = sessionStorage.getItem("ss_pending");
   if(back && pending && store.get("tokens")){ await showItem(pending); $("go")?.click(); }
   else if(!store.get("clientId")) setTimeout(showSettings, 400); })();
