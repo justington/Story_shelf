@@ -123,6 +123,9 @@ const SHELVES = [
   {id:"classical", name:"Classical", q:'mediatype:audio AND (collection:musopen OR subject:"musopen" OR (subject:"classical" AND ' + OPEN_LICENSE + '))'},
   {id:"ovsongs", name:"More songs", src:"ov", q:"children"},
   {id:"ovlull", name:"Lullabies", src:"ov", q:"lullaby"},
+  {id:"podcasts", name:"Podcasts", src:"local", cat:"podcasts"},
+  {id:"lit2go", name:"Lit2Go", src:"local", cat:"lit2go"},
+  {id:"jukebox", name:"Old records", src:"local", cat:"jukebox"},
   {id:"radio", name:"Old radio", q:'collection:oldtimeradio AND (subject:"children" OR subject:"kids" OR subject:"juvenile")'},
 ];
 // Free-text search is limited to these sources so results stay family-friendly and openly licensed.
@@ -207,6 +210,28 @@ async function ovSearch(q){
   return {docs:(j.results||[]).filter(isMp3).map(ovDoc), total:0};
 }
 
+/* ---------- local catalogs (built nightly by the GitHub Action into data/*.json) ---------- */
+const CATS = {podcasts:"Podcasts", lit2go:"Lit2Go", jukebox:"Library of Congress"};
+const catCache = {};
+async function catalog(name){
+  if(!catCache[name]) catCache[name] = fetch("data/" + name + ".json", {cache:"no-cache"}).then(r=>r.ok?r.json():{items:[]})
+    .then(j => (j.items||[]).map(x => remember({id:x.id, title:x.t, creator:x.c, desc:x.d, secs:x.s, thumb:x.img||"icon-192.png",
+      subjects:[...(x.subjects||[]), ...(x.tags||[])], age:x.age ? {lo:x.age[0], hi:x.age[1]} : undefined, src:"local", cat:name,
+      url:x.u, chapters:x.chapters, landing:x.landing, date:x.date ? Date.parse(x.date)||0 : 0})))
+    .catch(()=>[]);
+  return catCache[name];
+}
+function matchesWords(m, words){
+  const txt = [m.title, m.creator, m.desc, ...(m.subjects||[])].join(" ").toLowerCase();
+  return words.every(w => termsFor(w).some(t => new RegExp("\\b" + t.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).test(txt)));
+}
+async function localSearch(cats, words, page=1){
+  let all = (await Promise.all(cats.map(catalog))).flat();
+  if(words.length) all = all.filter(m => matchesWords(m, words));
+  all.sort((a,b) => (b.date||0) - (a.date||0));
+  return {docs: all.slice((page-1)*30, page*30), total: all.length};
+}
+
 /* ---------- item metadata cache, ratings and age bands ---------- */
 const META = new Map();
 function remember(d){ const old = META.get(d.id)||{}; const m = {...old, ...d}; META.set(d.id, m); return m; }
@@ -214,7 +239,7 @@ function remember(d){ const old = META.get(d.id)||{}; const m = {...old, ...d}; 
 // Open Library: community book ratings + subject tags (e.g. "Juvenile fiction"). Cached per title/author.
 const cleanTitle = t => String(t||"").replace(/\(.*?\)|\[.*?\]/g,"").replace(/\b(version|vol\.?|volume)\s*\d+.*$/i,"").trim();
 async function olLookup(m){
-  if(m.src==="ov" || m.ol !== undefined) return m;
+  if(m.src==="ov" || m.src==="local" || m.ol !== undefined) return m;
   const key = "ol_" + (cleanTitle(m.title)+"|"+m.creator).toLowerCase();
   let hit = store.get(key);
   if(hit === null){
@@ -248,6 +273,7 @@ function kidScore(m){
 
 // Estimated age band from subject tags and length. No open dataset has real age ratings, so this is a best guess.
 function ageBand(m){
+  if(m.age) return m.age;
   const txt = [m.title, ...(m.subjects||[]), ...(m.ol?.subjects||[])].join(" | ").toLowerCase();
   const secs = m.secs || 0;
   if(/young adult|\bteen|\bya\b/.test(txt)) return {lo:12, hi:17};
@@ -292,6 +318,12 @@ function trackTitle(f, i){
   const t = first(f.title);
   if(t) return t;
   return f.name.replace(/\.mp3$/i,"").replace(/_(64|128)kb$/i,"").replace(/[_-]+/g," ").trim() || ("Track "+(i+1));
+}
+function localItem(id){
+  const m = META.get(id); if(!m) throw new Error("Couldn't load that item");
+  const tracks = m.chapters ? m.chapters.map(c=>({title:c.t, secs:c.s||0, url:c.u})) : [{title:m.title, secs:m.secs, url:m.url}];
+  if(!m.chapters && tracks[0]) tracks[0].secs = m.secs;
+  return {id, title:m.title, creator:m.creator, desc:m.desc, landing:m.landing, provider:CATS[m.cat], tracks: tracks.filter(t=>t.url)};
 }
 function ovItem(id){
   const m = META.get(id); if(!m) throw new Error("Couldn't load that song");
@@ -392,7 +424,7 @@ function buildContent(item){
       return { key, title:t.title, overlayLabel:String(i+1),
         tracks:[{ key:"01", title:t.title, type:"stream", format:"mp3", trackUrl:t.url, ...(t.secs?{duration:t.secs}:{}) }] };
     })},
-    metadata: { description: (item.creator ? item.creator + " — " : "") + (item.id.startsWith("ov:") ? "via Openverse" + (item.provider?" / "+item.provider:"") : "from the Internet Archive (" + item.id + ")") }
+    metadata: { description: (item.creator ? item.creator + " — " : "") + (META.get(item.id)?.src==="local" ? "from " + (item.provider||"") : item.id.startsWith("ov:") ? "via Openverse" + (item.provider?" / "+item.provider:"") : "from the Internet Archive (" + item.id + ")") }
   };
 }
 async function putOnCard(item){
@@ -449,11 +481,23 @@ async function load(append=false){
   if(!append) list.innerHTML='<div class="note">Loading…</div>';
   try{
     const src = current.src || "ia";
+    if(src==="local"){
+      const {docs,total} = await localSearch([current.cat], [], current.page);
+      if(!append) list.innerHTML="";
+      list.querySelector(".more")?.remove();
+      list.insertAdjacentHTML("beforeend", docs.map(row).join("") || (append?"":'<div class="note">This shelf is still being built. The nightly update fills it in; check back soon.</div>'));
+      if(current.page*30 < total) list.insertAdjacentHTML("beforeend",'<button class="more">Show more</button>');
+      list.querySelectorAll(".item:not([data-b])").forEach(b=>{ b.dataset.b=1; b.onclick=()=>showItem(b.dataset.id); });
+      const more=list.querySelector(".more"); if(more) more.onclick=()=>{ current.page++; load(true); };
+      applyFilter(); return;
+    }
+    const localHits = (src==="both" && current.page===1) ? await localSearch(Object.keys(CATS), current.ovq.toLowerCase().split(/\s+/).filter(Boolean)).catch(()=>({docs:[]})) : {docs:[]};
     const [ia, ov] = await Promise.all([
       src!=="ov" ? iaSearch(current.q,current.page) : {docs:[],total:0},
       (src==="ov" || (src==="both" && current.page===1)) ? ovSearch(current.ovq).catch(()=>({docs:[],total:0})) : {docs:[],total:0}]);
     const docs = ia.docs, total = ia.total;
     let html = docs.map(row).join("");
+    if(localHits.docs.length) html += '<div class="src">Podcasts, Lit2Go & old records</div>' + localHits.docs.map(row).join("");
     if(ov.docs.length) html += (src==="both" ? '<div class="src">More music · Openverse</div>' : "") + ov.docs.map(row).join("");
     if(!append) list.innerHTML="";
     list.querySelector(".more")?.remove();
@@ -481,13 +525,13 @@ document.addEventListener("click", e => { const k=e.target.closest(".kw"); if(!k
 async function showItem(id){
   const d=$("detail"); d.innerHTML='<div class="note">Loading…</div>'; openSheet("detail");
   let item;
-  try{ item = id.startsWith("ov:") ? ovItem(id) : await iaItem(id); }catch(e){ d.innerHTML=`<div class="note">${esc(e.message)}</div>`; return; }
+  try{ item = id.startsWith("ov:") ? ovItem(id) : META.get(id)?.src==="local" ? localItem(id) : await iaItem(id); }catch(e){ d.innerHTML=`<div class="note">${esc(e.message)}</div>`; return; }
   if(!item.tracks.length){ d.innerHTML='<div class="note">This one has no MP3 audio we can use.</div><button class="ghost" id="cl">Close</button>'; $("cl").onclick=closeSheets; return; }
   const connected = !!store.get("tokens") || !!store.get("everConnected");
-  const m = id.startsWith("ov:") ? META.get(id) : await olLookup(remember({id, title:item.title, creator:item.creator}));
+  const m = (id.startsWith("ov:") || META.get(id)?.src==="local") ? META.get(id) : await olLookup(remember({id, title:item.title, creator:item.creator}));
   if(!m.secs) remember({id, secs:item.tracks.reduce((a,t)=>a+t.secs,0)});
   if(item.desc && (!m.desc || item.desc.length > m.desc.length)) remember({id, desc:item.desc});
-  const desc = id.startsWith("ov:") ? "" : await olDescription(META.get(id));
+  const desc = id.startsWith("ov:") ? "" : META.get(id).src==="local" ? (META.get(id).desc||"") : await olDescription(META.get(id));
   const credits = item.credits || [];
   const k = kidScore(m), f = fitInfo(m);
   const scoreLine = k ? `★ ${k.stars.toFixed(1)} from ${k.votes} rating${k.votes>1?"s":""}` +
@@ -501,7 +545,9 @@ async function showItem(id){
     <div class="help">${esc(scoreLine)}. Age range is an estimate from subject tags and length${f.cls==="older"&&!ageBand(m)?"; this one isn't tagged as a children's title, so listen first":""}.</div>
     <button class="big" id="go">${connected ? "Put on the magic card" : "Connect Yoto to add this"}</button>
     <ol class="tracks">${item.tracks.map((t,i)=>`<li><button class="play" data-i="${i}" aria-label="Preview">▶</button><span>${esc(t.title)}</span><em class="len">${fmtLen(t.secs)}</em></li>`).join("")}</ol>
-    <div class="help" style="margin-top:12px">${id.startsWith("ov:")
+    <div class="help" style="margin-top:12px">${META.get(id)?.src==="local"
+      ? `Source: <a href="${esc(item.landing||"#")}" target="_blank" rel="noopener">${esc(item.provider)}</a>${META.get(id).cat==="podcasts"?" · free to listen; for your family's use":""}`
+      : id.startsWith("ov:")
       ? `Source: <a href="${esc(item.landing)}" target="_blank" rel="noopener">${esc(item.provider||"Openverse")}</a> via Openverse${item.license?` · <a href="${esc(item.license)}" target="_blank" rel="noopener">license</a>`:""}`
       : `Source: <a href="${IA}/details/${encodeURIComponent(id)}" target="_blank" rel="noopener">archive.org/details/${esc(id)}</a>${item.license?` · <a href="${esc(item.license)}" target="_blank" rel="noopener">license</a>`:" · public domain (LibriVox)"}`}</div>`;
   if($("descMore")) $("descMore").onclick = () => { $("desc").textContent = desc; };

@@ -30,3 +30,11 @@ After that, every pick replaces what the magic card plays. Just pop it in the pl
 - Kid score blends Open Library book ratings and Internet Archive listener ratings. Age ranges are estimates from subject tags and length; filter by age range with the chips under the shelves.
 - To add or change shelves, edit the `SHELVES` list near the top of the script in `index.html`. Each shelf is an Internet Archive search query.
 - Planned: a queue mode (picks add up instead of replacing) and several themed magic cards.
+
+## Extra sources (built nightly)
+A GitHub Action (`.github/workflows/build-sources.yml`) runs `scripts/build_sources.py` every night and on changes to it. It writes:
+- `data/podcasts.json`: latest episodes of kids' story podcasts (Circle Round, Storynory, Story Pirates and others; edit `PODCASTS` in the script). These are free to listen to but not openly licensed, so keep them to your family's use.
+- `data/lit2go.json`: Lit2Go audiobooks (University of South Florida). Age ranges come from each book's Flesch–Kincaid level.
+- `data/jukebox.json`: public-domain kids' recordings from the Library of Congress National Jukebox (1900–1925).
+
+You can run it by hand under Actions → Build audio catalogs → Run workflow.

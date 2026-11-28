@@ -1,0 +1,37 @@
+name: Build audio catalogs
+
+on:
+  schedule:
+    - cron: "17 9 * * *"   # nightly (about 3–4am Central)
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["scripts/build_sources.py", ".github/workflows/build-sources.yml"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-sources
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build catalogs
+        run: python scripts/build_sources.py
+      - name: Commit updated catalogs
+        run: |
+          git config user.name "story-shelf-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add data/*.json
+          git diff --cached --quiet && echo "No changes" && exit 0
+          git commit -m "Update audio catalogs"
+          git pull --rebase origin main
+          git push
