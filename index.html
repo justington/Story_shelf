@@ -30,6 +30,8 @@
   .ages .tab.on{background:#dcf1e5;color:#1d5e3c;border-color:#dcf1e5}
   .item.hide{display:none}
   .item .d{font-size:13px;color:#3d4556;margin-top:4px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .kw{display:inline-block;font-size:12px;border-radius:999px;padding:2px 8px;margin:5px 5px 0 0;background:#fbe6df;color:var(--coral-d)}
+  .kws{margin-top:6px}
   .credits{font-size:13px;color:var(--muted);margin-top:10px}
   .credits summary{font-weight:600;color:var(--ink);cursor:pointer}
   .credits div{margin-top:4px}
@@ -171,6 +173,26 @@ function splitDesc(v){
 }
 const cleanDesc = v => splitDesc(v).summary;
 const shortDesc = (t, n=160) => t.length<=n ? t : t.slice(0, t.lastIndexOf(" ", n)) + "…";
+
+// Story keywords: tag -> words that mean it. Found in titles, summaries and subjects, and searchable.
+const KEYWORDS = {
+  robot:["robot","automaton","mechanical man","tin man"], dragon:["dragon"], pirate:["pirate","buccaneer","treasure"],
+  princess:["princess","prince","queen","king","castle"], fairy:["fairy","fairies","elf","elves","pixie"],
+  magic:["magic","wizard","witch","spell","enchant"], giant:["giant","ogre","troll"], space:["space","moon","planet","mars","star","rocket"],
+  dinosaur:["dinosaur","prehistoric"], ocean:["ocean","sea","island","shipwreck","sailor","ship","mermaid","whale"],
+  animals:["animal","rabbit","bunny","bear","fox","wolf","mouse","mice","cat","kitten","dog","puppy","pig","duck","frog","toad","owl","horse","pony","elephant","lion","tiger","monkey"],
+  farm:["farm","barn","cow","hen","chicken"], forest:["forest","wood","woods","jungle"], adventure:["adventure","journey","quest","explore","expedition"],
+  mystery:["mystery","detective","clue","secret"], school:["school","teacher","classroom"], train:["train","railway","engine"],
+  christmas:["christmas","santa","winter","snow"], friendship:["friend","friendship"], family:["mother","father","brother","sister","grandmother","grandfather","family"],
+  funny:["funny","humor","humour","silly","nonsense","comic"], bedtime:["bedtime","sleep","dream","lullaby","night"],
+  poems:["poem","poetry","verse","rhyme"], history:["history","historical","war","knight"], science:["science","invention","inventor","machine"],
+};
+function tagsFor(m){
+  const txt = " " + [m.title, m.desc, ...(m.subjects||[]), ...(m.ol?.subjects||[]).slice(0,15)].join(" ").toLowerCase() + " ";
+  return Object.keys(KEYWORDS).filter(k => KEYWORDS[k].some(w => new RegExp("\\b"+w+"(s|es)?\\b").test(txt)));
+}
+const termsFor = word => { const k = word.toLowerCase().replace(/s$/,""); return KEYWORDS[k] || KEYWORDS[word.toLowerCase()] || [word]; };
+const chipsHtml = (m, max) => tagsFor(m).slice(0, max).map(t=>`<span class="kw" data-kw="${t}">${t}</span>`).join("");
 
 /* ---------- Openverse (Creative Commons music: Jamendo, Wikimedia Commons, Freesound) ---------- */
 const isMp3 = r => /mp3/i.test(r.filetype||"") || /\.mp3(\?|$)/i.test(r.url||"");
@@ -411,14 +433,14 @@ function row(m){
       <img loading="lazy" src="${esc(cover(m.id))}" alt="">
       <div><div class="t">${esc(m.title)}</div><div class="s">${esc([m.creator, m.secs ? fmtTotal(m.secs) : ""].filter(Boolean).join(" · "))}</div>
       ${m.desc?`<div class="d">${esc(shortDesc(m.desc,140))}</div>`:""}
-      <div class="b">${badges(m)}</div></div></button>`;
+      <div class="b">${badges(m)}</div><div class="k">${chipsHtml(m,4)}</div></div></button>`;
 }
 // Look up Open Library ratings for visible rows, a few at a time, and refresh their badges.
 async function enrich(ids){
   const queue = ids.filter(id=>!id.startsWith("ov:"));
   const work = async () => { while(queue.length){ const id=queue.shift(); const m=await olLookup(META.get(id));
     const el=document.querySelector(`.item[data-id="${CSS.escape(id)}"]`);
-    if(el){ el.querySelector(".b").innerHTML=badges(m); el.classList.toggle("hide", !passes(m)); } } };
+    if(el){ el.querySelector(".b").innerHTML=badges(m); el.querySelector(".k").innerHTML=chipsHtml(m,4); el.classList.toggle("hide", !passes(m)); } } };
   await Promise.all([work(),work(),work()]);
   applyFilter();
 }
@@ -443,9 +465,17 @@ async function load(append=false){
     const more=list.querySelector(".more"); if(more) more.onclick=()=>{ current.page++; load(true); };
   }catch(e){ list.innerHTML=`<div class="note">${esc(e.message)}. Check your connection and try again.</div>`; }
 }
-$("searchForm").onsubmit = e => { e.preventDefault(); const q=$("q").value.trim(); if(!q) return;
-  const words = q.replace(/["()]/g," ").trim();
-  current={q:`(${words}) AND ${SEARCH_SCOPE}`, ovq:words, src:"both", page:1, shelf:null}; renderTabs(); $("q").blur(); load(); };
+// Each word (and its keyword synonyms) must appear in the title, summary or subjects. "robot" also finds robots, automatons, etc.
+function keywordQuery(q){
+  const words = q.toLowerCase().replace(/["():*]/g," ").split(/\s+/).filter(Boolean);
+  return words.map(w => "(" + termsFor(w).map(t => { const v = t.includes(" ") ? `"${t}"` : t + "*";
+    return `title:${v} OR description:${v} OR subject:${v}`; }).join(" OR ") + ")").join(" AND ");
+}
+function runSearch(q){ $("q").value=q; const words=q.replace(/["()]/g," ").trim();
+  current={q:`(${keywordQuery(words)}) AND ${SEARCH_SCOPE}`, ovq:words, src:"both", page:1, shelf:null}; renderTabs(); $("q").blur(); closeSheets(); load(); }
+$("searchForm").onsubmit = e => { e.preventDefault(); const q=$("q").value.trim(); if(q) runSearch(q); };
+// Tapping a keyword chip searches for it.
+document.addEventListener("click", e => { const k=e.target.closest(".kw"); if(!k) return; e.stopPropagation(); e.preventDefault(); runSearch(k.dataset.kw); }, true);
 
 /* ---------- UI: item detail ---------- */
 async function showItem(id){
@@ -466,6 +496,7 @@ async function showItem(id){
   d.innerHTML = `<div class="hero"><img src="${cover(id)}" alt=""><div><h2>${esc(item.title)}</h2>
     <div class="sub">${esc(item.creator)}${item.creator?" · ":""}${item.tracks.length} track${item.tracks.length>1?"s":""}${total?` · ${missing?"about ":""}${fmtTotal(total)} total`:""}</div><div>${badges(m)}</div></div></div>
     ${desc ? `<p class="desc" id="desc">${esc(shortDesc(desc, 320))}${desc.length>320?' <button id="descMore">More</button>':""}</p>` : ""}
+    ${tagsFor(META.get(id)).length ? `<div class="kws">${chipsHtml(META.get(id),12)}</div>` : ""}
     ${credits.length ? `<details class="credits"><summary>Credits</summary>${credits.map(c=>`<div>${esc(c)}</div>`).join("")}</details>` : ""}
     <div class="help">${esc(scoreLine)}. Age range is an estimate from subject tags and length${f.cls==="older"&&!ageBand(m)?"; this one isn't tagged as a children's title, so listen first":""}.</div>
     <button class="big" id="go">${connected ? "Put on the magic card" : "Connect Yoto to add this"}</button>
