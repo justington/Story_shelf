@@ -92,7 +92,7 @@
 const IA = "https://archive.org";
 const YOTO_API = "https://api.yotoplay.com";
 const YOTO_AUTH = "https://login.yotoplay.com";
-const SCOPES = "user:content:manage offline_access";
+const SCOPES = "user:content:manage";
 const REDIRECT = location.origin + location.pathname;
 const OPEN_LICENSE = '(licenseurl:*creativecommons* OR licenseurl:*publicdomain*)';
 
@@ -189,14 +189,16 @@ async function tokenRequest(body){
 async function handleRedirect(){
   const u = new URL(location.href);
   const code = u.searchParams.get("code"), err = u.searchParams.get("error");
-  if(!code && !err) return;
+  if(!code && !err) return false;
   history.replaceState(null, "", REDIRECT);
-  if(err){ toast("Yoto sign-in cancelled"); return; }
+  if(err){ toast(u.searchParams.get("error_description") || "Yoto sign-in cancelled", 6000); return false; }
   try{
     await tokenRequest({grant_type:"authorization_code", client_id:store.get("clientId"),
       code_verifier:sessionStorage.getItem("ss_pkce"), code, redirect_uri:REDIRECT});
+    store.set("everConnected", true);
     toast("Connected to Yoto 🎉");
-  }catch(e){ toast(e.message, 5000); }
+  }catch(e){ toast(e.message, 5000); return false; }
+  return true;
 }
 async function accessToken(){
   const t = store.get("tokens"); if(!t) return null;
@@ -208,7 +210,10 @@ async function accessToken(){
 }
 async function yoto(path, opts={}){
   const tok = await accessToken();
-  if(!tok) throw new Error("Connect to Yoto in settings first");
+  if(!tok){
+    if(store.get("clientId") && store.get("everConnected")){ toast("Refreshing Yoto sign-in…"); await connectYoto(); await new Promise(()=>{}); }
+    throw new Error("Connect to Yoto in settings first");
+  }
   const r = await fetch(YOTO_API + path, {...opts, headers:{Authorization:"Bearer "+tok, Accept:"application/json",
     ...(opts.body ? {"Content-Type":"application/json"} : {}), ...(opts.headers||{})}});
   const j = await r.json().catch(()=>({}));
@@ -273,7 +278,7 @@ async function showItem(id){
   let item;
   try{ item = await iaItem(id); }catch(e){ d.innerHTML=`<div class="note">${esc(e.message)}</div>`; return; }
   if(!item.tracks.length){ d.innerHTML='<div class="note">This one has no MP3 audio we can use.</div><button class="ghost" id="cl">Close</button>'; $("cl").onclick=closeSheets; return; }
-  const connected = !!store.get("tokens");
+  const connected = !!store.get("tokens") || !!store.get("everConnected");
   d.innerHTML = `<div class="hero"><img src="${cover(id)}" alt=""><div><h2>${esc(item.title)}</h2>
     <div class="sub">${esc(item.creator)}${item.creator?" · ":""}${item.tracks.length} track${item.tracks.length>1?"s":""}</div></div></div>
     <button class="big" id="go">${connected ? "Put on the magic card" : "Connect Yoto to add this"}</button>
@@ -288,10 +293,12 @@ async function showItem(id){
     pl.onended=()=>b.textContent="▶";
   });
   $("go").onclick = async () => {
-    if(!store.get("tokens")){ showSettings(); return; }
+    if(!store.get("tokens") && !store.get("everConnected")){ showSettings(); return; }
+    sessionStorage.setItem("ss_pending", id);
     const btn=$("go"); btn.disabled=true; btn.textContent="Sending to Yoto…";
     try{
       const created = await putOnCard(item);
+      sessionStorage.removeItem("ss_pending");
       refreshStatus();
       btn.textContent="✓ On the magic card";
       toast(created ? "Made your magic card playlist! Link it to a blank card once in the Yoto app (see Settings)."
@@ -338,7 +345,10 @@ function refreshStatus(){
 }
 
 /* ---------- start ---------- */
-(async()=>{ await handleRedirect(); refreshStatus(); renderTabs(); load(); if(!store.get("clientId")) setTimeout(showSettings, 400); })();
+(async()=>{ const back = await handleRedirect(); refreshStatus(); renderTabs(); load();
+  const pending = sessionStorage.getItem("ss_pending");
+  if(back && pending && store.get("tokens")){ await showItem(pending); $("go")?.click(); }
+  else if(!store.get("clientId")) setTimeout(showSettings, 400); })();
 </script>
 </body>
 </html>
