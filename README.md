@@ -5,9 +5,9 @@ Browse free, openly licensed audio on the Internet Archive (LibriVox audiobooks,
 ## One-time setup (about 10 minutes)
 
 1. **Host it on GitHub Pages**
-   - Create a new repo, for example `story_shelf`, and add these files: `index.html`, `manifest.webmanifest`, `icon-192.png`, `icon-512.png`.
+   - Create a new repo, for example `Story_shelf`, and add these files: `index.html`, `manifest.webmanifest`, `icon-192.png`, `icon-512.png`.
    - In the repo, go to Settings → Pages → Deploy from branch → `main` / root.
-   - Your app URL will be `https://<your-github-name>.github.io/story_shelf/`.
+   - Your app URL will be `https://<your-github-name>.github.io/Story_shelf/`.
 
 2. **Register a free Yoto developer app**
    - Go to https://dashboard.yoto.dev and sign in with your Yoto account.
