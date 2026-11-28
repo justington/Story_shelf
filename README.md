@@ -26,6 +26,7 @@ After that, every pick replaces what the magic card plays. Just pop it in the pl
 
 ## Notes
 - The player needs Wi-Fi to play streamed tracks.
-- Free-text search is limited to LibriVox plus Creative Commons or public-domain audio tagged for kids, lullabies or classical.
+- Search covers LibriVox, openly licensed kids/lullaby/classical audio on the Internet Archive, and Creative Commons music via Openverse (Jamendo, Wikimedia Commons, Freesound). Only MP3s are shown, since Yoto streams need MP3.
+- Kid score blends Open Library book ratings and Internet Archive listener ratings. Age ranges are estimates from subject tags and length; set your child's age in Settings to see "Good fit" badges.
 - To add or change shelves, edit the `SHELVES` list near the top of the script in `index.html`. Each shelf is an Internet Archive search query.
 - Planned: a queue mode (picks add up instead of replacing) and several themed magic cards.
